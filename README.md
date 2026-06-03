@@ -11,7 +11,12 @@
 ## 使用
 1、安装Python环境（开发环境是Python 3.6），下载本项目main.py程序
 
-2、将系统将分配APPID和APPKEY替换掉代码中的对应值
+2、通过环境变量设置APPID和APPKEY：
+
+```bash
+export XFYUN_API_KEY="your_api_key_here"
+export XFYUN_APP_ID="your_app_id_here"
+```
 
 3、[下载ffmpeg软件](https://www.ffmpeg.org/download.html)，用于超长文件的多音频文件合并。
 
