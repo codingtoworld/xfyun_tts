@@ -6,9 +6,14 @@ import time
 import hashlib
 import requests
 import os.path
+import shutil
 from sys import argv
 import codecs
 import subprocess
+
+
+class TTSError(Exception):
+    """Raised when the TTS API returns an error or the request fails."""
 
 
 class xfyun_tts:
@@ -51,19 +56,22 @@ class xfyun_tts:
             "text": _text
         }
 
-        # HTTP POST
-        response = requests.post(self.api_url, data=body, headers=header)
-        response_head = response.headers['Content-Type']
+        try:
+            response = requests.post(self.api_url, data=body, headers=header, timeout=30)
+            response.raise_for_status()
+        except requests.exceptions.RequestException as e:
+            raise TTSError("HTTP request failed: %s" % e) from e
 
-        if response_head == "audio/mpeg":
+        content_type = response.headers.get('Content-Type', '')
+
+        if content_type == "audio/mpeg":
             save_file = os.path.join(self.OUTPUT_PATH, _id + '.mp3')
-            out_file = open(save_file, 'wb')
-            data = response.content
-            out_file.write(data)
-            out_file.close()
+            with open(save_file, 'wb') as out_file:
+                out_file.write(response.content)
             print('Out Put File: ' + save_file)
         else:
-            print(response.content.decode('utf8'))
+            error_detail = response.content.decode('utf8')
+            raise TTSError("API returned an error (Content-Type: %s): %s" % (content_type, error_detail))
 
 
 if __name__ == '__main__':
@@ -75,29 +83,53 @@ if __name__ == '__main__':
     else:
         text_file = argv[1]
         if os.path.isfile(text_file):
-            f = codecs.open(text_file, 'r', encoding='utf-8')
-            text = f.read()
-            f.close()
+            try:
+                with codecs.open(text_file, 'r', encoding='utf-8') as f:
+                    text = f.read()
+            except OSError as e:
+                print("Error: failed to read file '%s': %s" % (text_file, e))
+                exit(1)
         else:
             text = argv[1]
+
+    if not text.strip():
+        print("Error: input text is empty.")
+        exit(1)
 
     _l = len(text)
     seek = 300
     i = 0
     combinf = []
     if seek >= _l:
-        xftts.text_to_mp3(text, str(i))
+        try:
+            xftts.text_to_mp3(text, str(i))
+        except TTSError as e:
+            print("Error: TTS failed: %s" % e)
+            exit(1)
     else:
         while seek < _l:
             txt = text[seek - 300:seek]
-            xftts.text_to_mp3(txt, str(i))
+            try:
+                xftts.text_to_mp3(txt, str(i))
+            except TTSError as e:
+                print("Error: TTS failed on chunk %d: %s" % (i, e))
+                exit(1)
             combinf.append(str(i)+'.mp3')
             i += 1
             seek += 300
             if seek >= _l:
                 seek = _l
                 txt = text[seek - 300:seek]
-                xftts.text_to_mp3(txt, str(i))
+                try:
+                    xftts.text_to_mp3(txt, str(i))
+                except TTSError as e:
+                    print("Error: TTS failed on chunk %d: %s" % (i, e))
+                    exit(1)
                 combinf.append(str(i)+'.mp3')
-        args = 'ffmpeg.exe -i "concat:%s" -acodec copy output.mp3' % '|'.join(combinf)
-        subprocess.call(args, shell=True)
+
+        ffmpeg_cmd = shutil.which("ffmpeg") or "ffmpeg"
+        args = [ffmpeg_cmd, '-i', 'concat:%s' % '|'.join(combinf), '-acodec', 'copy', 'output.mp3']
+        ret = subprocess.call(args)
+        if ret != 0:
+            print("Error: ffmpeg exited with code %d" % ret)
+            exit(1)
