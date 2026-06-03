@@ -1,26 +1,30 @@
 # -*- coding: utf-8 -*-
 
 import base64
-import json
-import time
-import hashlib
-import requests
-import os.path
-from sys import argv
 import codecs
+import hashlib
+import json
+import os
 import subprocess
+import sys
+import time
+
+import requests
 
 
 class xfyun_tts:
-    api_url = "http://api.xfyun.cn/v1/service/v1/tts"   # api url
-    API_KEY = "fbebb5e5550912b63b03e16491546484"        # APP KEY
-    APP_ID = "5c78da89"                                 # APP ID
-    OUTPUT_PATH = "./"                                  # out put path of voice file
+    api_url = "https://api.xfyun.cn/v1/service/v1/tts"
+    OUTPUT_PATH = "./"
 
     def __init__(self):
-        """
-        Params can find in https://doc.xfyun.cn/rest_api/%E8%AF%AD%E9%9F%B3%E5%90%88%E6%88%90.html
-        """
+        self.API_KEY = os.environ.get("XFYUN_API_KEY", "")
+        self.APP_ID = os.environ.get("XFYUN_APP_ID", "")
+        if not self.API_KEY or not self.APP_ID:
+            raise EnvironmentError(
+                "Missing required environment variables: "
+                "XFYUN_API_KEY and XFYUN_APP_ID must be set."
+            )
+
         self.Param = {
             "auf": "audio/L16;rate=16000",              # voice rate
             "aue": "lame",                              # voice encoding. raw(wav) or lame(mp3)
@@ -57,10 +61,8 @@ class xfyun_tts:
 
         if response_head == "audio/mpeg":
             save_file = os.path.join(self.OUTPUT_PATH, _id + '.mp3')
-            out_file = open(save_file, 'wb')
-            data = response.content
-            out_file.write(data)
-            out_file.close()
+            with open(save_file, 'wb') as out_file:
+                out_file.write(response.content)
             print('Out Put File: ' + save_file)
         else:
             print(response.content.decode('utf8'))
@@ -70,16 +72,15 @@ if __name__ == '__main__':
     text = ""
     xftts = xfyun_tts()
 
-    if len(argv) == 1:                                          # no input file
-        text = input("Please input the text：")
+    if len(sys.argv) == 1:
+        text = input("Please input the text: ")
     else:
-        text_file = argv[1]
+        text_file = sys.argv[1]
         if os.path.isfile(text_file):
-            f = codecs.open(text_file, 'r', encoding='utf-8')
-            text = f.read()
-            f.close()
+            with codecs.open(text_file, 'r', encoding='utf-8') as f:
+                text = f.read()
         else:
-            text = argv[1]
+            text = sys.argv[1]
 
     _l = len(text)
     seek = 300
@@ -99,5 +100,8 @@ if __name__ == '__main__':
                 txt = text[seek - 300:seek]
                 xftts.text_to_mp3(txt, str(i))
                 combinf.append(str(i)+'.mp3')
-        args = 'ffmpeg.exe -i "concat:%s" -acodec copy output.mp3' % '|'.join(combinf)
-        subprocess.call(args, shell=True)
+        concat_input = "concat:" + "|".join(combinf)
+        subprocess.run(
+            ["ffmpeg", "-i", concat_input, "-acodec", "copy", "output.mp3"],
+            check=True,
+        )
